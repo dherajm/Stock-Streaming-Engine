@@ -582,7 +582,7 @@ Bottleneck: ≥ 2 sequential Redis round trips per event. Change: batched Redis 
 
 Status: COMPLETE
 
-README rewritten (quick start for Docker and native, services, topics, Redis layout, API and WebSocket protocol, statistics model, DLQ tooling, observability, benchmarks, limitations). Added `docs/performance.md`, `docs/failure-modes.md`, ADR-018 … ADR-021, MIT `LICENSE`, corrected `.env.example`.
+README rewritten (quick start for Docker and native, services, topics, Redis layout, API and WebSocket protocol, statistics model, DLQ tooling, observability, benchmarks, limitations). Added `docs/performance.md`, `docs/failure-modes.md`, ADR-018 … ADR-021, Apache-2.0 `LICENSE` (kept from the GitHub repository), corrected `.env.example`.
 
 Final verification (2026-12-19): ruff format + lint clean, mypy strict clean, 322 unit tests and 30 integration tests passing, frontend type-check / tests / build passing.
 
