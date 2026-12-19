@@ -1,0 +1,27 @@
+# Prometheus configuration used by docker-compose.
+#
+# Two scrape jobs cover both ways of running the application services:
+#   * market-services       — services started with `docker compose --profile app up`
+#   * market-services-host  — services started natively (`make run-*`) on the host
+# Targets of the mode you are not using simply show as DOWN.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "market-services"
+    scrape_interval: 2s
+    static_configs:
+      - targets: ["feed-gateway:8002", "stream-processor:8003", "api:8000"]
+
+  - job_name: "market-services-host"
+    scrape_interval: 2s
+    static_configs:
+      - targets:
+          - "host.docker.internal:8002"
+          - "host.docker.internal:8003"
+          - "host.docker.internal:8000"

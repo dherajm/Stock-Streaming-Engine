@@ -74,3 +74,25 @@ ehthumbs.db
 *.log
 *.sqlite
 *.db
+
+# Frontend build output and test artifacts
+frontend/dist/
+frontend/coverage/
+*.local
+
+# Local runtime data (native Kafka/Redis/Prometheus/Grafana data dirs)
+kafka-data/
+grafana-data/
+prometheus-data/
+dump.rdb
+appendonly.aof
+appendonlydir/
+
+# Load-test scratch output (named benchmark results are committed)
+load-tests/results/*smoke*.json
+load-tests/results/tmp-*.json
+
+# Claude Code local settings (launch.json is shared and kept)
+.claude/settings.local.json
+.claude/*
+!.claude/launch.json

@@ -1,3 +1,1 @@
-"""Market Data Simulator package."""
-
-__version__ = "0.1.0"
+"""Market data simulator package."""

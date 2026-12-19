@@ -1,0 +1,199 @@
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: market-kafka
+    hostname: kafka
+    user: root
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+    networks:
+      - market-network
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    container_name: market-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-6}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        echo "Creating Kafka topics with $${KAFKA_PARTITIONS:-6} partitions..."
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic market.ticks --partitions $${KAFKA_PARTITIONS:-6} --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic market.signals --partitions $${KAFKA_PARTITIONS:-6} --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic market.dlq --partitions $${KAFKA_PARTITIONS:-6} --replication-factor 1
+        echo "Kafka topics successfully configured:"
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+    networks:
+      - market-network
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: market-redis
+    hostname: redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 3s
+    networks:
+      - market-network
+
+  prometheus:
+    image: prom/prometheus:v2.54.0
+    container_name: market-prometheus
+    hostname: prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 --spider http://localhost:9090/-/healthy || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - market-network
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: market-grafana
+    hostname: grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      # Local-development credentials only; override via .env for anything shared.
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_LOG_LEVEL=warn
+      - PROMETHEUS_URL=http://prometheus:9090
+      - GRAFANA_DASHBOARDS_PATH=/var/lib/grafana/dashboards
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infrastructure/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 --spider http://localhost:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - market-network
+
+  # ---------------------------------------------------------------------------
+  # Application services (optional): docker compose --profile app up -d --build
+  # By default only infrastructure starts and services run natively (make run-*).
+  # ---------------------------------------------------------------------------
+  simulator:
+    profiles: ["app"]
+    build: { context: ., dockerfile: Dockerfile }
+    command: ["python", "-m", "simulator"]
+    environment:
+      SIMULATOR_EVENTS_PER_SECOND: ${SIMULATOR_EVENTS_PER_SECOND:-50}
+      SIMULATOR_ANOMALY_RATE: ${SIMULATOR_ANOMALY_RATE:-0.01}
+      SIMULATOR_DUPLICATE_RATE: ${SIMULATOR_DUPLICATE_RATE:-0.005}
+      SIMULATOR_OUT_OF_ORDER_RATE: ${SIMULATOR_OUT_OF_ORDER_RATE:-0.005}
+      SIMULATOR_INVALID_EVENT_RATE: ${SIMULATOR_INVALID_EVENT_RATE:-0.002}
+    networks: [market-network]
+
+  feed-gateway:
+    profiles: ["app"]
+    build: { context: ., dockerfile: Dockerfile }
+    command: ["python", "-m", "services.feed_gateway"]
+    environment:
+      GATEWAY_WS_URL: ws://simulator:8765
+      GATEWAY_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      simulator: { condition: service_started }
+    networks: [market-network]
+
+  stream-processor:
+    profiles: ["app"]
+    build: { context: ., dockerfile: Dockerfile }
+    command: ["python", "-m", "services.stream_processor"]
+    environment:
+      PROCESSOR_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PROCESSOR_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [market-network]
+
+  api:
+    profiles: ["app"]
+    build: { context: ., dockerfile: Dockerfile }
+    command: ["python", "-m", "services.api"]
+    environment:
+      API_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      API_REDIS_URL: redis://redis:6379/0
+      API_CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      redis: { condition: service_healthy }
+    networks: [market-network]
+
+  frontend:
+    profiles: ["app"]
+    build: { context: ./frontend, dockerfile: Dockerfile }
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on: [api]
+    networks: [market-network]
+
+networks:
+  market-network:
+    name: market-network
+    driver: bridge
+
+volumes:
+  kafka_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:

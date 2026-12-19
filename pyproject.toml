@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,12 +8,20 @@ version = "0.1.0"
 description = "Fault-Tolerant Real-Time Market Data Streaming Platform"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-    { name = "Market Streaming Platform Engineering" }
+    { name = "dherajm" }
 ]
 dependencies = [
     "pydantic>=2.7.0,<3.0.0",
     "pydantic-settings>=2.2.0,<3.0.0",
+    "websockets>=13.0,<14.0",
+    "aiokafka>=0.11.0,<1.0.0",
+    "redis>=5.0.0,<6.0.0",
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.30.0,<1.0.0",
+    "prometheus-client>=0.20.0,<1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -23,6 +31,7 @@ dev = [
     "pytest-cov>=5.0.0,<6.0.0",
     "ruff>=0.4.0,<1.0.0",
     "mypy>=1.10.0,<2.0.0",
+    "httpx>=0.27.0,<1.0.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -39,6 +48,10 @@ markers = [
     "unit: Unit tests",
     "integration: Integration tests",
     "slow: Slow-running tests",
+]
+filterwarnings = [
+    # FastAPI's TestClient (via Starlette) warns about httpx; tests only.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
 
 [tool.ruff]
@@ -61,6 +74,7 @@ known-first-party = ["shared", "services", "simulator"]
 
 [tool.mypy]
 python_version = "3.12"
+plugins = ["pydantic.mypy"]
 strict = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -72,3 +86,8 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 warn_return_any = true
 no_implicit_reexport = true
+
+[[tool.mypy.overrides]]
+module = "aiokafka.*"
+ignore_missing_imports = true
+

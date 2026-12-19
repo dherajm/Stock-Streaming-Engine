@@ -607,6 +607,10 @@ Logical schema:
 | `source` | string | Yes | Service producing DLQ record |
 | `original_payload` | object/string | Yes | Original event payload |
 
+Records produced by the **Feed Gateway** for messages that never reached Kafka
+use `original_topic = "feed.websocket"`, `original_partition = 0` and
+`original_offset` = the gateway's received-message counter (ADR-020).
+
 ---
 
 # 23. DLQ Error Types
@@ -847,6 +851,11 @@ rolling_volume
 updated_at
 ```
 
+Implemented as a Redis hash (ADR-019) that additionally stores `symbol`,
+`log_return`, `observations` and `window_size`. Fields that are not yet
+defined (warm-up, zero variance) are stored as an empty string and read back
+as `null`.
+
 ---
 
 # 34. Signal State
@@ -866,6 +875,10 @@ signal:AAPL
 The value represents the latest signal.
 
 It should contain enough information for the API to display the signal.
+
+Implemented as a string holding the `SignalEvent` JSON. A capped list
+`signals:recent` (newest first, default 100 entries) holds recent signals for
+the API's `/api/v1/signals` endpoint (ADR-019).
 
 ---
 
